@@ -22,13 +22,6 @@ A sophisticated multi-agent web scraping system designed to collect real-time da
 - **Automatic Excel export** with multiple sheets
 - **Duplicate detection** and data deduplication
 
-### 🎯 **Multi-Agent Architecture**
-
-- **Scalable agent system** (ready for expansion)
-- **Independent data collection** per agent
-- **Thread-safe operations**
-- **Configurable scraping intervals**
-
 ## 🛠️ Technology Stack
 
 - **Python 3.10+**
