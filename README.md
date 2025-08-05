@@ -204,16 +204,15 @@ This project demonstrates advanced skills in:
 
 - **Web Scraping & Automation**
 - **Anti-Detection Techniques**
-- **Multi-threading & Concurrency**
 - **Data Processing & Analysis**
 - **Error Handling & Resilience**
 - **Professional Code Architecture**
 
 ## 📞 Contact
 
-- **GitHub**: [@yourusername](https://github.com/yourusername)
-- **LinkedIn**: [Your Name](https://linkedin.com/in/yourprofile)
-- **Email**: your.email@example.com
+- **GitHub**: [@SardarBilal421](https://github.com/SardarBilal421)
+- **LinkedIn**: [Bilal Rehman](www.linkedin.com/in/bilal142)
+- **Email**: sardar142bilal@gmail.com
 
 ---
 
