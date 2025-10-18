@@ -3,6 +3,8 @@
 Multithreaded DexScreener System
 Thread 1: Scrapes basic data and adds to sheet
 Thread 2: Uses API to get detailed token information
+Thread 3: Analyzes tokens and finds potential meme coins
+Thread 4: Auto-trades tokens on Solana with 10% profit target
 """
 
 import json
@@ -15,6 +17,7 @@ import random
 import threading
 import requests
 from queue import Queue
+from pathlib import Path
 from selenium import webdriver
 from selenium.webdriver.chrome.options import Options
 from selenium.webdriver.common.by import By
@@ -24,6 +27,9 @@ from webdriver_manager.chrome import ChromeDriverManager
 # Google Sheets imports
 import gspread
 from google.oauth2.service_account import Credentials
+
+# Thread 4: Trading agent
+from solana_trading_agent import SolanaTestnetTrader
 
 class MultithreadedDexScreenerSystem:
     def __init__(self):
@@ -36,19 +42,17 @@ class MultithreadedDexScreenerSystem:
         self.scraped_data_queue = Queue()
         self.api_data_queue = Queue()
         self.potential_coins_queue = Queue()
-        self.investment_monitoring_queue = Queue()
+        self.trading_queue = Queue()
         
         # Thread control
         self.scraping_complete = False
         self.api_processing_complete = False
         self.analysis_complete = False
-        self.monitoring_complete = False
+        self.trading_active = False
         
-        # Investment monitoring parameters
-        self.target_gain_percentage = 10.0  # 10% target gain
-        self.monitoring_interval = 30  # Check every 30 seconds
-        self.max_investment_per_coin = 10.0  # $10 max per coin
-        self.total_investment_budget = 1000.0  # $1000 total budget
+        # Thread 4: Trading agent
+        self.trader = None
+        self.enable_trading = True  # Set to False to disable trading
         
         # User agents for stealth
         self.user_agents = [
@@ -755,482 +759,6 @@ class MultithreadedDexScreenerSystem:
         
         return "; ".join(notes) if notes else "Standard analysis completed"
     
-    def investment_monitoring_thread(self):
-        """Thread 4: Monitor invested meme coins and manage exit strategies"""
-        print("💰 Thread 4: Starting investment monitoring and exit strategy management...")
-        
-        try:
-            # Get the Potential_Meme_Coins worksheet to find investment opportunities
-            try:
-                worksheet = self.spreadsheet.worksheet('Potential_Meme_Coins')
-                print("✅ Thread 4: Found Potential_Meme_Coins worksheet")
-            except Exception as e:
-                print(f"❌ Thread 4: Error accessing Potential_Meme_Coins worksheet: {e}")
-                return
-            
-            # Get all potential coins for investment analysis
-            try:
-                all_data = worksheet.get_all_records()
-                print(f"📊 Thread 4: Retrieved {len(all_data)} potential coins for investment analysis")
-            except Exception as e:
-                print(f"❌ Thread 4: Error retrieving data: {e}")
-                return
-            
-            if not all_data:
-                print("⚠️ Thread 4: No potential coins found for investment")
-                return
-            
-            # Filter coins for investment (top scoring coins)
-            investment_candidates = []
-            for record in all_data:
-                try:
-                    investment_score = float(record.get('Investment_Score', 0))
-                    if investment_score >= 70:  # Only invest in coins with score 70+
-                        investment_candidates.append(record)
-                except:
-                    continue
-            
-            print(f"🎯 Thread 4: Found {len(investment_candidates)} high-scoring coins for investment")
-            
-            # Simulate investment decisions
-            investments = self.simulate_investment_decisions(investment_candidates)
-            
-            if investments:
-                print(f"💼 Thread 4: Simulated {len(investments)} investments")
-                
-                # Start monitoring these investments
-                self.monitor_investments(investments)
-            else:
-                print("⚠️ Thread 4: No suitable investments found")
-            
-            self.monitoring_complete = True
-            
-        except Exception as e:
-            print(f"❌ Thread 4: Critical error in monitoring: {e}")
-            self.monitoring_complete = True
-    
-    def simulate_investment_decisions(self, investment_candidates):
-        """Simulate investment decisions based on scoring and budget"""
-        investments = []
-        remaining_budget = self.total_investment_budget
-        
-        # Sort by investment score (highest first)
-        investment_candidates.sort(key=lambda x: float(x.get('Investment_Score', 0)), reverse=True)
-        
-        for coin in investment_candidates:
-            if remaining_budget <= 0:
-                break
-            
-            # Calculate investment amount (10% of remaining budget, max $10 per coin)
-            investment_amount = min(remaining_budget * 0.1, self.max_investment_per_coin)
-            
-            if investment_amount >= 1.0:  # Minimum $1 investment
-                investment = {
-                    'token_name': coin.get('Token_Name', 'Unknown'),
-                    'token_symbol': coin.get('Token_Symbol', 'Unknown'),
-                    'chain_id': coin.get('Chain_ID', 'Unknown'),
-                    'initial_price': coin.get('Price_USD', 0),
-                    'investment_amount': investment_amount,
-                    'investment_score': coin.get('Investment_Score', 0),
-                    'risk_level': coin.get('Risk_Level', 'Unknown'),
-                    'investment_date': coin.get('Timestamp', 'Unknown'),
-                    'current_price': coin.get('Price_USD', 0),
-                    'current_gain_percentage': 0.0,
-                    'status': 'Active'
-                }
-                
-                investments.append(investment)
-                remaining_budget -= investment_amount
-                
-                print(f"💼 Thread 4: Investing ${investment_amount:.2f} in {coin.get('Token_Name', 'Unknown')} (Score: {coin.get('Investment_Score', 0)})")
-        
-        return investments
-    
-    def monitor_investments(self, investments):
-        """Monitor investments and trigger exit strategies"""
-        print(f"🔍 Thread 4: Starting to monitor {len(investments)} investments...")
-        
-        # Create investment monitoring worksheet
-        try:
-            monitoring_worksheet = self.spreadsheet.worksheet('Investment_Monitoring')
-            print("✅ Thread 4: Found existing Investment_Monitoring worksheet")
-        except Exception as e:
-            print(f"⚠️ Thread 4: Investment_Monitoring worksheet not found, creating it...")
-            try:
-                monitoring_worksheet = self.spreadsheet.add_worksheet(title='Investment_Monitoring', rows=10000, cols=15)
-                print("✅ Thread 4: Successfully created Investment_Monitoring worksheet")
-            except Exception as create_error:
-                print(f"❌ Thread 4: Failed to create worksheet: {create_error}")
-                return
-        
-        # Add headers to monitoring worksheet
-        headers = [
-            'Token_Name', 'Token_Symbol', 'Chain_ID', 'Initial_Price', 'Investment_Amount',
-            'Investment_Score', 'Risk_Level', 'Investment_Date', 'Current_Price', 
-            'Current_Gain_Percentage', 'Status', 'Exit_Date', 'Exit_Price', 'Total_Return', 'Notes'
-        ]
-        
-        try:
-            monitoring_worksheet.update('A1', [headers])
-            print("✅ Thread 4: Added headers to Investment_Monitoring worksheet")
-        except Exception as e:
-            print(f"❌ Thread 4: Error adding headers: {e}")
-            return
-        
-        # Simulate price monitoring and exit strategies
-        for i, investment in enumerate(investments):
-            try:
-                # Simulate price changes (in real implementation, this would fetch live prices)
-                simulated_price_change = self.simulate_price_change(investment)
-                investment['current_price'] = simulated_price_change['new_price']
-                investment['current_gain_percentage'] = simulated_price_change['gain_percentage']
-                
-                # Check if exit condition is met
-                if investment['current_gain_percentage'] >= self.target_gain_percentage:
-                    investment['status'] = 'Exited'
-                    investment['exit_date'] = '2025-08-11 18:30:00'  # Simulated exit time
-                    investment['exit_price'] = investment['current_price']
-                    investment['total_return'] = investment['investment_amount'] * (1 + investment['current_gain_percentage'] / 100)
-                    investment['notes'] = f"Target gain of {self.target_gain_percentage}% reached - automatic exit"
-                    
-                    print(f"🎯 Thread 4: EXIT TRIGGERED for {investment['token_name']} - Gain: {investment['current_gain_percentage']:.2f}%")
-                else:
-                    investment['notes'] = f"Monitoring - Current gain: {investment['current_gain_percentage']:.2f}%"
-                
-                # Add investment to monitoring worksheet
-                row_data = [
-                    investment['token_name'], investment['token_symbol'], investment['chain_id'],
-                    investment['initial_price'], investment['investment_amount'], investment['investment_score'],
-                    investment['risk_level'], investment['investment_date'], investment['current_price'],
-                    investment['current_gain_percentage'], investment['status'], 
-                    investment.get('exit_date', ''), investment.get('exit_price', ''),
-                    investment.get('total_return', ''), investment['notes']
-                ]
-                
-                monitoring_worksheet.update(f'A{i+2}', [row_data])
-                
-            except Exception as e:
-                print(f"⚠️ Thread 4: Error monitoring investment {investment['token_name']}: {e}")
-                continue
-        
-        print(f"✅ Thread 4: Successfully monitored {len(investments)} investments")
-        print(f"📊 Investment monitoring data saved to Investment_Monitoring worksheet")
-        
-        # Get current portfolio status and display dashboard
-        print("\n💰 Thread 4: Generating portfolio status report...")
-        portfolio_status = self.get_current_portfolio_status()
-        
-        if portfolio_status:
-            # Display portfolio dashboard in terminal
-            self.display_portfolio_dashboard(portfolio_status)
-            
-            # Update Portfolio_Summary worksheet
-            print("\n📊 Thread 4: Updating Portfolio_Summary worksheet...")
-            if self.update_portfolio_summary_sheet(portfolio_status):
-                print("✅ Thread 4: Portfolio_Summary worksheet updated successfully!")
-            else:
-                print("⚠️ Thread 4: Failed to update Portfolio_Summary worksheet")
-        else:
-            print("⚠️ Thread 4: Could not generate portfolio status report")
-    
-    def simulate_price_change(self, investment):
-        """Simulate price changes for investment monitoring (in real implementation, fetch live prices)"""
-        import random
-        
-        # Simulate realistic price movements
-        base_price = float(investment['initial_price'])
-        
-        # Random price change between -5% and +15% (biased towards gains for testing)
-        price_change_percent = random.uniform(-5, 15)
-        new_price = base_price * (1 + price_change_percent / 100)
-        
-        # Calculate gain percentage
-        gain_percentage = ((new_price - base_price) / base_price) * 100
-        
-        return {
-            'new_price': round(new_price, 6),
-            'gain_percentage': round(gain_percentage, 2)
-        }
-    
-    def get_current_portfolio_status(self):
-        """Get current portfolio status with real-time P&L calculations"""
-        try:
-            print("💰 Thread 4: Getting current portfolio status...")
-            
-            # Get the Investment_Monitoring worksheet
-            try:
-                worksheet = self.spreadsheet.worksheet('Investment_Monitoring')
-            except Exception as e:
-                print(f"❌ Thread 4: Error accessing Investment_Monitoring worksheet: {e}")
-                return None
-            
-            # Get all investment records
-            try:
-                all_data = worksheet.get_all_records()
-                if not all_data:
-                    print("⚠️ Thread 4: No investment data found")
-                    return None
-                
-                print(f"📊 Thread 4: Retrieved {len(all_data)} investment records")
-                
-            except Exception as e:
-                print(f"❌ Thread 4: Error retrieving investment data: {e}")
-                return None
-            
-            # Calculate current portfolio status
-            portfolio_summary = {
-                'total_invested': 0.0,
-                'current_value': 0.0,
-                'total_pnl': 0.0,
-                'total_pnl_percentage': 0.0,
-                'active_investments': 0,
-                'exited_investments': 0,
-                'profitable_investments': 0,
-                'losing_investments': 0,
-                'investments': []
-            }
-            
-            for record in all_data:
-                try:
-                    # Skip header row
-                    if record.get('Token_Name') == 'Token_Name':
-                        continue
-                    
-                    investment_amount = float(record.get('Investment_Amount', 0))
-                    current_price = float(record.get('Current_Price', 0))
-                    initial_price = float(record.get('Initial_Price', 0))
-                    status = record.get('Status', 'Unknown')
-                    
-                    if investment_amount > 0 and initial_price > 0:
-                        # Calculate how many tokens you own
-                        tokens_owned = investment_amount / initial_price
-                        current_value = tokens_owned * current_price
-                        pnl = current_value - investment_amount
-                        pnl_percentage = (pnl / investment_amount) * 100
-                    else:
-                        current_value = investment_amount  # Assume no change if price unavailable
-                        pnl = 0
-                        pnl_percentage = 0
-                        
-                    # Update portfolio summary
-                    portfolio_summary['total_invested'] += investment_amount
-                    portfolio_summary['current_value'] += current_value
-                    portfolio_summary['total_pnl'] += pnl
-                    
-                    if status == 'Active':
-                        portfolio_summary['active_investments'] += 1
-                    elif status == 'Exited':
-                        portfolio_summary['exited_investments'] += 1
-                        
-                    if pnl > 0:
-                        portfolio_summary['profitable_investments'] += 1
-                    elif pnl < 0:
-                        portfolio_summary['losing_investments'] += 1
-                        
-                    # Add investment details
-                    investment_detail = {
-                        'token_name': record.get('Token_Name', 'Unknown'),
-                        'token_symbol': record.get('Token_Symbol', 'Unknown'),
-                        'chain_id': record.get('Chain_ID', 'Unknown'),
-                        'investment_amount': investment_amount,
-                        'initial_price': initial_price,
-                        'current_price': current_price,
-                        'tokens_owned': tokens_owned if current_price > 0 else 0,
-                        'current_value': current_value,
-                        'pnl': pnl,
-                        'pnl_percentage': pnl_percentage,
-                        'status': status,
-                        'investment_score': record.get('Investment_Score', 'Unknown'),
-                        'risk_level': record.get('Risk_Level', 'Unknown')
-                    }
-                    
-                    portfolio_summary['investments'].append(investment_detail)
-                    
-                except Exception as e:
-                    print(f"⚠️ Thread 4: Error processing investment record: {e}")
-                    continue
-            
-            # Calculate total P&L percentage
-            if portfolio_summary['total_invested'] > 0:
-                portfolio_summary['total_pnl_percentage'] = (portfolio_summary['total_pnl'] / portfolio_summary['total_invested']) * 100
-            
-            return portfolio_summary
-            
-        except Exception as e:
-            print(f"❌ Thread 4: Error getting portfolio status: {e}")
-            return None
-    
-    def display_portfolio_dashboard(self, portfolio_summary):
-        """Display a comprehensive portfolio dashboard"""
-        if not portfolio_summary:
-            print("❌ Thread 4: No portfolio data to display")
-            return
-        
-        print("\n" + "="*80)
-        print("💰 PORTFOLIO DASHBOARD - REAL-TIME STATUS")
-        print("="*80)
-        
-        # Portfolio Summary
-        print(f"📊 PORTFOLIO SUMMARY:")
-        print(f"   💵 Total Invested: ${portfolio_summary['total_invested']:,.2f}")
-        print(f"   💰 Current Value: ${portfolio_summary['current_value']:,.2f}")
-        print(f"   📈 Total P&L: ${portfolio_summary['total_pnl']:+,.2f} ({portfolio_summary['total_pnl_percentage']:+.2f}%)")
-        print(f"   🔄 Active Investments: {portfolio_summary['active_investments']}")
-        print(f"   ✅ Exited Investments: {portfolio_summary['exited_investments']}")
-        print(f"   🟢 Profitable: {portfolio_summary['profitable_investments']}")
-        print(f"   🔴 Losing: {portfolio_summary['losing_investments']}")
-        
-        print("\n" + "-"*80)
-        print("🎯 INDIVIDUAL INVESTMENTS:")
-        print("-"*80)
-        
-        # Sort investments by P&L percentage (best performing first)
-        sorted_investments = sorted(portfolio_summary['investments'], 
-                                  key=lambda x: x['pnl_percentage'], reverse=True)
-        
-        for i, investment in enumerate(sorted_investments, 1):
-            status_emoji = "🟢" if investment['pnl'] >= 0 else "🔴"
-            pnl_sign = "+" if investment['pnl'] >= 0 else ""
-            
-            print(f"{i:2d}. {status_emoji} {investment['token_name']} ({investment['token_symbol']})")
-            print(f"     💵 Investment: ${investment['investment_amount']:,.2f}")
-            print(f"     📊 Price: ${investment['initial_price']:.6f} → ${investment['current_price']:.6f}")
-            print(f"     🪙 Tokens: {investment['tokens_owned']:,.0f}")
-            print(f"     💰 Current Value: ${investment['current_value']:,.2f}")
-            print(f"     📈 P&L: {pnl_sign}${investment['pnl']:,.2f} ({pnl_sign}{investment['pnl_percentage']:.2f}%)")
-            print(f"     🎯 Status: {investment['status']} | Score: {investment['investment_score']} | Risk: {investment['risk_level']}")
-            print(f"     ⛓️  Chain: {investment['chain_id']}")
-            print()
-        
-        print("="*80)
-        print("💡 INVESTMENT INSIGHTS:")
-        
-        # Provide insights based on portfolio performance
-        if portfolio_summary['total_pnl'] > 0:
-            print(f"   🎉 Your portfolio is profitable! Total gain: ${portfolio_summary['total_pnl']:,.2f}")
-        else:
-            print(f"   📉 Your portfolio is currently down: ${abs(portfolio_summary['total_pnl']):,.2f}")
-        
-        if portfolio_summary['active_investments'] > 0:
-            print(f"   🔄 You have {portfolio_summary['active_investments']} active investments being monitored")
-        
-        if portfolio_summary['exited_investments'] > 0:
-            print(f"   ✅ {portfolio_summary['exited_investments']} investments have been exited (target reached)")
-        
-        print("="*80)
-    
-    def update_portfolio_summary_sheet(self, portfolio_summary):
-        """Update a dedicated Portfolio_Summary worksheet with current status"""
-        if not portfolio_summary:
-            print("❌ Thread 4: No portfolio data to update")
-            return False
-        
-        try:
-            # Try to get existing Portfolio_Summary worksheet
-            try:
-                worksheet = self.spreadsheet.worksheet('Portfolio_Summary')
-                print("✅ Thread 4: Found existing Portfolio_Summary worksheet")
-            except Exception as e:
-                print(f"⚠️ Thread 4: Portfolio_Summary worksheet not found, creating it...")
-                try:
-                    worksheet = self.spreadsheet.add_worksheet(title='Portfolio_Summary', rows=1000, cols=20)
-                    print("✅ Thread 4: Successfully created Portfolio_Summary worksheet")
-                except Exception as create_error:
-                    print(f"❌ Thread 4: Failed to create worksheet: {create_error}")
-                    return False
-            
-            # Prepare portfolio summary data
-            timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-            
-            # Portfolio overview
-            overview_data = [
-                ['Portfolio Overview', ''],
-                ['Timestamp', timestamp],
-                ['Total Invested', f"${portfolio_summary['total_invested']:,.2f}"],
-                ['Current Value', f"${portfolio_summary['current_value']:,.2f}"],
-                ['Total P&L', f"${portfolio_summary['total_pnl']:+,.2f}"],
-                ['Total P&L %', f"{portfolio_summary['total_pnl_percentage']:+.2f}%"],
-                ['Active Investments', portfolio_summary['active_investments']],
-                ['Exited Investments', portfolio_summary['exited_investments']],
-                ['Profitable Investments', portfolio_summary['profitable_investments']],
-                ['Losing Investments', portfolio_summary['losing_investments']],
-                ['', ''],
-                ['Individual Investments', '']
-            ]
-            
-            # Investment details headers
-            investment_headers = [
-                'Token_Name', 'Token_Symbol', 'Chain_ID', 'Investment_Amount', 'Initial_Price',
-                'Current_Price', 'Tokens_Owned', 'Current_Value', 'P&L', 'P&L_%', 'Status',
-                'Investment_Score', 'Risk_Level'
-            ]
-            
-            # Investment details data
-            investment_data = []
-            for investment in portfolio_summary['investments']:
-                row = [
-                    investment['token_name'],
-                    investment['token_symbol'],
-                    investment['chain_id'],
-                    f"${investment['investment_amount']:,.2f}",
-                    f"${investment['initial_price']:.6f}",
-                    f"${investment['current_price']:.6f}",
-                    f"{investment['tokens_owned']:,.0f}",
-                    f"${investment['current_value']:,.2f}",
-                    f"${investment['pnl']:+,.2f}",
-                    f"{investment['pnl_percentage']:+.2f}%",
-                    investment['status'],
-                    investment['investment_score'],
-                    investment['risk_level']
-                ]
-                investment_data.append(row)
-            
-            # Combine all data
-            all_data = overview_data + [investment_headers] + investment_data
-            
-            # Update the worksheet
-            try:
-                worksheet.clear()  # Clear existing data
-                worksheet.update('A1', all_data)
-                print(f"✅ Thread 4: Successfully updated Portfolio_Summary worksheet with {len(all_data)} rows")
-                return True
-            except Exception as e:
-                print(f"❌ Thread 4: Error updating Portfolio_Summary worksheet: {e}")
-                return False
-                
-        except Exception as e:
-            print(f"❌ Thread 4: Error updating portfolio summary: {e}")
-            return False
-    
-    def check_portfolio_status(self):
-        """Check current portfolio status on demand"""
-        print("💰 Checking current portfolio status...")
-        
-        # Authenticate if needed
-        if not self.spreadsheet:
-            if not self.authenticate_google_sheets():
-                print("❌ Google Sheets authentication failed")
-                return False
-        
-        # Get current portfolio status
-        portfolio_status = self.get_current_portfolio_status()
-        
-        if portfolio_status:
-            # Display portfolio dashboard
-            self.display_portfolio_dashboard(portfolio_status)
-            
-            # Update Portfolio_Summary worksheet
-            print("\n📊 Updating Portfolio_Summary worksheet...")
-            if self.update_portfolio_summary_sheet(portfolio_status):
-                print("✅ Portfolio_Summary worksheet updated successfully!")
-                return True
-            else:
-                print("⚠️ Failed to update Portfolio_Summary worksheet")
-                return False
-        else:
-            print("❌ Could not retrieve portfolio status")
-            return False
-    
     def scrape_dexscreener(self, url):
         """Main scraping method"""
         driver = None
@@ -1330,7 +858,7 @@ class MultithreadedDexScreenerSystem:
             except Exception as e:
                 print(f"⚠️ Error appending data: {e}, trying to update from A1...")
                 # Fallback: update from A1
-                worksheet.update('A1', data_to_upload)
+                worksheet.update('A1', [headers] + data_to_upload)
             
             print(f"✅ Successfully appended {len(data)} basic records to Basic_Data worksheet!")
             return True
@@ -1391,7 +919,7 @@ class MultithreadedDexScreenerSystem:
             except Exception as e:
                 print(f"⚠️ Error appending data: {e}, trying to update from A1...")
                 # Fallback: update from A1
-                worksheet.update('A1', data_to_upload)
+                worksheet.update('A1', [headers] + data_to_upload)
             
             print(f"✅ Successfully appended {len(data)} detailed API records to Detailed_API_Data worksheet!")
             return True
@@ -1479,31 +1007,127 @@ class MultithreadedDexScreenerSystem:
             traceback.print_exc()
             return False
     
+    def trading_thread(self):
+        """Thread 4: Auto-trading thread for Solana"""
+        if not self.enable_trading:
+            print("⚠️ Thread 4: Trading is disabled")
+            return
+        
+        try:
+            print("💰 Thread 4: Starting Solana auto-trading agent...")
+            
+            # Load wallet configuration
+            wallet_file = Path('testnet_wallets.json')
+            if not wallet_file.exists():
+                print("❌ Thread 4: testnet_wallets.json not found!")
+                print("📝 Please run: python generate_testnet_wallets.py")
+                return
+            
+            with open('testnet_wallets.json', 'r') as f:
+                wallets = json.load(f)
+            
+            # Initialize trader
+            self.trader = SolanaTestnetTrader(
+                wallet_config=wallets['solana_devnet'],
+                total_budget=100,  # $100 USDT total
+                investment_per_coin=2,  # $2 per coin
+                target_profit_percent=10  # 10% profit target
+            )
+            
+            # Connect to Solana
+            if not self.trader.connect_to_solana():
+                print("❌ Thread 4: Failed to connect to Solana")
+                return
+            
+            # Check wallet balance
+            sol_balance = self.trader.get_wallet_balance()
+            print(f"💰 Thread 4: Wallet balance: {sol_balance:.4f} SOL")
+            
+            if sol_balance < 0.5:
+                print("⚠️ Thread 4: Low SOL balance. Visit: https://faucet.solana.com/")
+            
+            self.trading_active = True
+            
+            # Wait for analysis to complete
+            while not self.analysis_complete:
+                time.sleep(1)
+            
+            print("✅ Thread 4: Analysis complete, starting trading monitoring...")
+            
+            # Main trading loop
+            cycle_count = 0
+            while self.trading_active:
+                cycle_count += 1
+                print(f"\n💰 Thread 4: Trading cycle #{cycle_count}")
+                
+                # Get potential coins from Potential_Meme_Coins sheet
+                try:
+                    worksheet = self.spreadsheet.worksheet('Potential_Meme_Coins')
+                    potential_coins = worksheet.get_all_records()
+                    
+                    # Filter for Solana coins only
+                    solana_coins = [c for c in potential_coins if c.get('Chain_ID', '').lower() == 'solana']
+                    
+                    print(f"📊 Thread 4: Found {len(solana_coins)} Solana tokens to evaluate")
+                    
+                    # Evaluate and buy tokens
+                    for coin in solana_coins:
+                        if self.trader.should_invest_in_token(coin):
+                            self.trader.simulate_buy_token(coin)
+                            time.sleep(1)  # Delay between trades
+                    
+                except Exception as e:
+                    print(f"⚠️ Thread 4: Error reading potential coins: {e}")
+                
+                # Monitor existing positions
+                self.trader.monitor_positions()
+                
+                # Display portfolio
+                self.trader.display_portfolio_dashboard()
+                
+                # Save positions to sheet
+                self.trader.save_positions_to_sheet(self.spreadsheet)
+                
+                # Wait before next cycle (30 seconds)
+                print(f"\n⏳ Thread 4: Waiting 30 seconds before next cycle...")
+                time.sleep(30)
+            
+        except Exception as e:
+            print(f"❌ Thread 4: Critical error: {e}")
+            import traceback
+            traceback.print_exc()
+        finally:
+            self.trading_active = False
+            print("🛑 Thread 4: Trading stopped")
+    
     def run_multithreaded_system(self, url):
         """Run the complete multithreaded system"""
-        print("🚀 Starting Multithreaded DexScreener System")
+        print("🚀 Starting Multithreaded DexScreener System (4 Threads)")
         print("=" * 60)
         print(f"🎯 Target URL: {url}")
         print(f"📊 Target Spreadsheet: {self.spreadsheet.title}")
+        print(f"💰 Trading: {'ENABLED (Solana Testnet)' if self.enable_trading else 'DISABLED'}")
         print("=" * 60)
         
-        # Start API processing thread
+        # Start API processing thread (Thread 2)
         api_thread = threading.Thread(target=self.api_processing_thread)
         api_thread.start()
-        print("✅ Started API processing thread")
+        print("✅ Started API processing thread (Thread 2)")
         
         # Start analysis thread (Thread 3)
         analysis_thread = threading.Thread(target=self.analyze_potential_meme_coins)
         analysis_thread.start()
         print("✅ Started analysis thread (Thread 3)")
         
-        # Start investment monitoring thread (Thread 4)
-        monitoring_thread = threading.Thread(target=self.investment_monitoring_thread)
-        monitoring_thread.start()
-        print("✅ Started investment monitoring thread (Thread 4)")
+        # Start trading thread (Thread 4)
+        if self.enable_trading:
+            trading_thread = threading.Thread(target=self.trading_thread)
+            trading_thread.daemon = True  # Daemon thread will stop when main ends
+            trading_thread.start()
+            print("✅ Started trading thread (Thread 4) - Solana Auto-Trader")
         
-        # Run scraping in main thread
-        print("🔍 Starting scraping in main thread...")
+        # Run scraping in main thread (Thread 1)
+        print("🔍 Starting scraping in main thread (Thread 1)...")
         basic_data = self.scrape_dexscreener(url)
         
         if basic_data:
@@ -1541,11 +1165,7 @@ class MultithreadedDexScreenerSystem:
             # Wait for analysis to complete
             print("⏳ Waiting for analysis to complete...")
             analysis_thread.join()
-
-            # Wait for investment monitoring to complete
-            print("⏳ Waiting for investment monitoring to complete...")
-            monitoring_thread.join()
-
+            
             # Collect potential coins
             potential_coins = []
             while not self.potential_coins_queue.empty():
@@ -1572,17 +1192,13 @@ class MultithreadedDexScreenerSystem:
                 print(f"   Analysis complete: {self.analysis_complete}")
                 print(f"   Potential coins queue size: {self.potential_coins_queue.qsize()}")
             
-            # Check monitoring status
-            print("🔍 Checking monitoring status...")
-            print(f"   Monitoring complete: {self.monitoring_complete}")
-            print(f"   Investment monitoring queue size: {self.investment_monitoring_queue.qsize()}")
-            
             print("🎯 Multithreaded system completed successfully!")
             
         else:
             print("❌ No basic data scraped")
             self.scraping_complete = True
             api_thread.join()
+            analysis_thread.join()
     
     def run_continuous_scraping(self, url, interval_minutes=0.5):
         """Run the multithreaded system continuously"""
@@ -1605,18 +1221,15 @@ class MultithreadedDexScreenerSystem:
                 # Reset thread control for new run
                 self.scraping_complete = False
                 self.api_processing_complete = False
-                self.analysis_complete = False # Reset analysis complete flag
-                self.monitoring_complete = False # Reset monitoring complete flag
+                self.analysis_complete = False
                 
                 # Clear queues for new run
                 while not self.scraped_data_queue.empty():
                     self.scraped_data_queue.get()
                 while not self.api_data_queue.empty():
                     self.api_data_queue.get()
-                while not self.potential_coins_queue.empty(): # Clear potential coins queue
+                while not self.potential_coins_queue.empty():
                     self.potential_coins_queue.get()
-                while not self.investment_monitoring_queue.empty(): # Clear investment monitoring queue
-                    self.investment_monitoring_queue.get()
                 
                 # Run one complete cycle
                 self.run_multithreaded_system(url)
@@ -1652,37 +1265,53 @@ class MultithreadedDexScreenerSystem:
             self.run_continuous_scraping(url, interval_minutes)
 
 def main():
-    print("🚀 Multithreaded DexScreener System - CONTINUOUS MODE")
-    print("=" * 60)
+    print("🚀 Multithreaded DexScreener System - 4 Thread System")
+    print("=" * 70)
+    print("📋 Thread 1: Web Scraping (Basic Data)")
+    print("📋 Thread 2: API Processing (Detailed Data)")
+    print("📋 Thread 3: Investment Analysis (Filtering)")
+    print("💰 Thread 4: Auto-Trading (Solana Testnet) - NEW!")
+    print("=" * 70)
     
     # Create multithreaded system
     system = MultithreadedDexScreenerSystem()
+    
+    # Ask if user wants to enable trading
+    print("\n🎯 Choose mode:")
+    print("1. Run with AUTO-TRADING enabled (Thread 4 active)")
+    print("2. Run WITHOUT trading (Threads 1-3 only)")
+    
+    try:
+        choice = input("\nEnter your choice (1 or 2): ").strip()
+        
+        if choice == "1":
+            # Check if wallet file exists
+            wallet_file = Path('testnet_wallets.json')
+            if not wallet_file.exists():
+                print("\n❌ Wallet file not found!")
+                print("📝 Please run first: python generate_testnet_wallets.py")
+                return
+            
+            system.enable_trading = True
+            print("\n✅ Auto-trading ENABLED (Solana testnet)")
+            print("💰 Budget: $100 USDT | Per Coin: $2 | Target: +10% profit")
+        elif choice == "2":
+            system.enable_trading = False
+            print("\n📊 Running in ANALYSIS ONLY mode (no trading)")
+        else:
+            print("\n⚠️ Invalid choice, defaulting to analysis only")
+            system.enable_trading = False
+    except KeyboardInterrupt:
+        print("\n🛑 Exiting...")
+        return
+    except:
+        print("\n⚠️ Invalid input, defaulting to analysis only")
+        system.enable_trading = False
     
     # Authenticate with Google Sheets
     if not system.authenticate_google_sheets():
         print("❌ Google Sheets authentication failed")
         return
-    
-    # Check if user wants to check portfolio status only
-    print("\n🎯 Choose an option:")
-    print("1. Run continuous scraping system")
-    print("2. Check current portfolio status only")
-    
-    try:
-        choice = input("\nEnter your choice (1 or 2): ").strip()
-        
-        if choice == "2":
-            print("\n💰 Portfolio Status Check Mode")
-            print("=" * 40)
-            system.check_portfolio_status()
-            return
-        elif choice != "1":
-            print("⚠️ Invalid choice, running continuous system...")
-    except KeyboardInterrupt:
-        print("\n🛑 Exiting...")
-        return
-    except:
-        print("⚠️ Invalid input, running continuous system...")
     
     # Use the target URL
     target_url = "https://dexscreener.com/?rankBy=pairAge&order=asc"
@@ -1692,11 +1321,13 @@ def main():
     
     print(f"\n⏰ Scraping interval set to: {scraping_interval} minutes ({int(scraping_interval * 60)} seconds)")
     print("🔄 System will run continuously and append data to existing sheets")
-    print("🛑 Press Ctrl+C to stop the continuous scraping")
-    print("=" * 60)
+    if system.enable_trading:
+        print("💰 Thread 4 will auto-trade Solana tokens with 10% profit target")
+    print("🛑 Press Ctrl+C to stop the system")
+    print("=" * 70)
     
     # Run continuous multithreaded system
     system.run_continuous_scraping(target_url, scraping_interval)
 
 if __name__ == "__main__":
-    main() 
+    main()

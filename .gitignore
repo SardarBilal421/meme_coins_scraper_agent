@@ -162,3 +162,5 @@ Thumbs.db
 temp/
 tmp/
 cache/ 
+# Testnet wallet file - NEVER commit!
+testnet_wallets.json
