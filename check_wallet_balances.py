@@ -40,7 +40,11 @@ def check_ethereum_balance(address):
     """Check Ethereum Sepolia balance"""
     try:
         from web3 import Web3
-        
+    except ImportError:
+        print("⚠️  web3 not installed. Install with: pip install web3")
+        return None
+    
+    try:
         # Try multiple RPC endpoints
         rpc_endpoints = [
             "https://rpc.sepolia.org",
@@ -67,12 +71,6 @@ def check_ethereum_balance(address):
         balance_eth = w3.from_wei(balance_wei, 'ether')
         
         return float(balance_eth)
-    except ImportError:
-        print("⚠️  Installing Web3 package...")
-        import subprocess
-        subprocess.run(["pip", "install", "web3"], check=False)
-        print("✅ Installed. Please run this script again.")
-        exit(0)
     except Exception as e:
         print(f"❌ Error checking Ethereum balance: {e}")
         return None
